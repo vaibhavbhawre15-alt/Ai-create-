@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="mr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoBanva</title>
+<style>
+:root{--bg:#EEF0FB;--ink:#1A1B3A;--mute:#5B5E86;--pri:#3B3FD8;--go:#FF6B57;--card:#fff;--line:#D5D8F0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:0 16px 24px}
+main{max-width:560px;margin:0 auto}
+h1{font:800 34px/1.1 system-ui,sans-serif;margin:22px 0 4px;color:var(--pri)}
+.sub{color:var(--mute);margin:0 0 20px}
+label{display:block;font-weight:600;margin:18px 0 8px}
+textarea,input,select{width:100%;font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:14px;padding:12px 14px}
+textarea{min-height:170px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{flex:1;min-width:64px;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px 6px;font:600 15px system-ui;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#fff}
+.go{width:100%;margin-top:24px;border:0;border-radius:16px;background:var(--go);color:#fff;font:800 20px system-ui;padding:14px;cursor:pointer}
+.go:disabled{opacity:.55}
+.box{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:16px;margin-top:20px}
+.bar{height:12px;background:var(--line);border-radius:8px;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;width:0;background:var(--pri);transition:width .4s}
+.err{color:#B3261E;font-weight:600}
+video{width:100%;border-radius:12px;background:#000;max-height:70vh}
+a.dl{display:block;text-align:center;margin-top:12px;padding:12px;border-radius:12px;background:var(--pri);color:#fff;text-decoration:none;font-weight:700}
+.hint{color:var(--mute);font-size:14px;margin-top:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>VideoBanva</h1>
+<p class="sub">Script paste kara, AI video + awaj banavto.</p>
+<div id="warn" class="box err" hidden></div>
+
+<label for="script">Script</label>
+<textarea id="script" placeholder="Udaharan: Shivaji Maharajanchya kille bandhnyachi goshta..."></textarea>
+
+<label>Video length</label>
+<div class="chips" id="len">
+  <button class="chip" data-v="1" aria-pressed="true">1 min</button>
+  <button class="chip" data-v="2" aria-pressed="false">2 min</button>
+  <button class="chip" data-v="5" aria-pressed="false">5 min</button>
+  <button class="chip" data-v="10" aria-pressed="false">10 min</button>
+</div>
+
+<label>Format</label>
+<div class="chips" id="fmt">
+  <button class="chip" data-v="9:16" aria-pressed="true">Vertical (Reels)</button>
+  <button class="chip" data-v="16:9" aria-pressed="false">Wide (YouTube)</button>
+</div>
+
+<label for="voice">Voice</label>
+<select id="voice">
+  <option value="nova">Nova (mahila)</option>
+  <option value="shimmer">Shimmer (mahila, soft)</option>
+  <option value="onyx">Onyx (purush, khol)</option>
+  <option value="echo">Echo (purush)</option>
+  <option value="alloy">Alloy (neutral)</option>
+</select>
+
+<div id="pwbox" hidden>
+  <label for="pw">Password</label>
+  <input id="pw" type="password">
+</div>
+
+<button class="go" id="go">Video banva</button>
+<p class="hint">Video tayar honyasathi kahi minute lagtat. App ughda thev.</p>
+
+<div class="box" id="prog" hidden>
+  <div id="step">Starting</div>
+  <div class="bar"><i id="fill"></i></div>
+</div>
+<div class="box" id="res" hidden>
+  <video id="vid" controls playsinline></video>
+  <a class="dl" id="dl" download="video.mp4">Video save kara</a>
+</div>
+<div class="box err" id="err" hidden></div>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+let mins=1, ratio="9:16";
+function pick(id,cb){$(id).addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;
+ $(id).querySelectorAll(".chip").forEach(x=>x.setAttribute("aria-pressed",x===b));cb(b.dataset.v)})}
+pick("#len",v=>mins=+v); pick("#fmt",v=>ratio=v);
+$("#pw").value=localStorage.getItem("vb_pw")||"";
+
+fetch("/api/config").then(r=>r.json()).then(c=>{
+ if(c.password_required)$("#pwbox").hidden=false;
+ if(c.missing_keys.length){$("#warn").hidden=false;$("#warn").textContent="Server var API keys nahit: "+c.missing_keys.join(", ")}
+}).catch(()=>{});
+
+function fail(m){$("#err").hidden=false;$("#err").textContent=m;$("#prog").hidden=true;$("#go").disabled=false}
+
+$("#go").onclick=async()=>{
+ $("#err").hidden=true;$("#res").hidden=true;
+ const script=$("#script").value.trim();
+ if(script.length<10)return fail("Script lihaa (kamit kami ek-don oli).");
+ localStorage.setItem("vb_pw",$("#pw").value);
+ $("#go").disabled=true;$("#prog").hidden=false;$("#fill").style.width="2%";$("#step").textContent="Starting";
+ try{
+  const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json","x-password":$("#pw").value},
+   body:JSON.stringify({script,minutes:mins,ratio,voice:$("#voice").value})});
+  if(r.status===401)return fail("Password chukla aahe.");
+  if(!r.ok)return fail("Error: "+(await r.text()));
+  const {id}=await r.json();
+  const t=setInterval(async()=>{
+   try{
+    const j=await (await fetch("/api/jobs/"+id)).json();
+    $("#step").textContent=j.step||"";$("#fill").style.width=Math.round((j.progress||0)*100)+"%";
+    if(j.status==="done"){clearInterval(t);$("#prog").hidden=true;$("#go").disabled=false;
+     const u="/api/video/"+id;$("#vid").src=u;$("#dl").href=u;$("#res").hidden=false}
+    if(j.status==="error"){clearInterval(t);fail("Video banla nahi: "+j.error)}
+   }catch(e){}
+  },3000);
+ }catch(e){fail("Server shi connect hot nahi.")}
+};
+</script>
+</body>
+</html>
